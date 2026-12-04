@@ -1,0 +1,51 @@
+groups:
+  - name: credit-scoring-api
+    rules:
+      - alert: ApiDown
+        expr: up{job="credit-scoring-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "L'API de scoring ne répond plus à Prometheus"
+
+      - alert: ModelNotLoaded
+        expr: credit_model_loaded == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Aucun modèle champion chargé : les prédictions renvoient 503"
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{handler=~"/predict.*", status="5xx"}[5m]))
+            / clamp_min(sum(rate(http_requests_total{handler=~"/predict.*"}[5m])), 1e-9)
+            > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Plus de 5 % d'erreurs serveur sur les prédictions"
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{handler=~"/predict.*"}[5m]))
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latence p95 des prédictions supérieure à 500 ms"
+
+      - alert: PredictedDefaultRateShift
+        expr: |
+          sum(rate(credit_predictions_total{prediction="1"}[15m]))
+            / clamp_min(sum(rate(credit_predictions_total[15m])), 1e-9)
+            > 0.6
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Plus de 60 % de défauts prédits (environ 30 % à l'entraînement) : dérive possible des données"
