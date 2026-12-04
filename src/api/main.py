@@ -1,10 +1,14 @@
+"""API de prédiction de scoring crédit."""
+
 import logging
 import os
 from contextlib import asynccontextmanager
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
+from prometheus_fastapi_instrumentator import Instrumentator
 
+from src.api import metrics
 from src.api.model import load_champion
 from src.api.schemas import (
     BatchPrediction,
@@ -25,11 +29,13 @@ def decision_threshold() -> float:
 
 
 def try_load(app: FastAPI) -> bool:
+    """Charge le champion dans l'état de l'application. Garde l'ancien modèle en cas d'échec."""
     try:
         app.state.model, app.state.model_info = load_champion()
     except Exception:
         logger.exception("Impossible de charger le modèle champion")
         return False
+    metrics.set_model_version(app.state.model_info.version)
     logger.info("Modèle chargé : version %s", app.state.model_info.version)
     return True
 
@@ -38,6 +44,7 @@ def try_load(app: FastAPI) -> bool:
 async def lifespan(app: FastAPI):
     app.state.model = None
     app.state.model_info = None
+    metrics.MODEL_LOADED.set(0)
     try_load(app)
     yield
 
@@ -49,6 +56,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+Instrumentator(excluded_handlers=["/metrics"]).instrument(app).expose(app, include_in_schema=False)
+
 
 def require_model(request: Request):
     if request.app.state.model is None:
@@ -57,6 +66,7 @@ def require_model(request: Request):
 
 
 def to_frame(applications: list[CreditApplication]) -> pd.DataFrame:
+    """Même ordre et mêmes types que pendant l'entraînement."""
     frame = pd.DataFrame([a.model_dump() for a in applications])[ALL_FEATURES]
     frame[NUMERIC_FEATURES] = frame[NUMERIC_FEATURES].astype("float64")
     return frame
@@ -65,23 +75,27 @@ def to_frame(applications: list[CreditApplication]) -> pd.DataFrame:
 def score(model, version: str, applications: list[CreditApplication]) -> list[Prediction]:
     probabilities = model.predict_proba(to_frame(applications))[:, 1]
     threshold = decision_threshold()
+    labels = [int(p >= threshold) for p in probabilities]
+    metrics.record_predictions(probabilities, labels)
     return [
         Prediction(
             default_probability=round(float(p), 4),
-            prediction=int(p >= threshold),
+            prediction=label,
             model_version=version,
         )
-        for p in probabilities
+        for p, label in zip(probabilities, labels, strict=True)
     ]
 
 
 @app.get("/health", tags=["supervision"])
 def health():
+    """Liveness : le processus répond."""
     return {"status": "ok"}
 
 
 @app.get("/ready", tags=["supervision"])
 def ready(request: Request):
+    """Readiness : le modèle est chargé et prêt à servir."""
     _, info = require_model(request)
     return {"status": "ready", "model_version": info.version}
 
@@ -115,8 +129,11 @@ def predict_batch(batch: BatchRequest, request: Request):
 
 @app.post("/model/reload", tags=["modèle"])
 def reload_model(request: Request):
+    """Recharge le champion après un changement d'alias (promotion ou retour arrière)."""
     if not try_load(request.app):
+        metrics.MODEL_RELOADS.labels(status="failure").inc()
         raise HTTPException(
             status_code=502, detail="Rechargement impossible : ancien modèle conservé"
         )
+    metrics.MODEL_RELOADS.labels(status="success").inc()
     return {"status": "reloaded", "model_version": request.app.state.model_info.version}
