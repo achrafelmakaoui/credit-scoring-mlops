@@ -66,6 +66,9 @@ docker compose up --build
 
 - Interface MLflow : http://localhost:5000
 - API et documentation : http://localhost:8000/docs
+- Prometheus : http://localhost:9090 (cibles et alertes)
+- Grafana : http://localhost:3000 (tableau de bord « Credit Scoring API », identifiants dans `.env`)
+- Générer du trafic : `python scripts/simulate_traffic.py --duration 120`
 - Réinitialiser (supprime le registre) : `docker compose down -v`
 
 Le conteneur `trainer` rejoue les mêmes étapes que `dvc.yaml` en téléchargeant les données depuis la source publique UCI. Le versionnage DVC (remote DagsHub) reste le workflow de développement.
