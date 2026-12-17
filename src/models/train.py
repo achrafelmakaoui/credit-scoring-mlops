@@ -131,7 +131,7 @@ def main() -> None:
                     mlflow.log_artifact(trace)
 
             signature = infer_signature(x_train, pipeline.predict(x_train))
-            
+
             model_info = mlflow.sklearn.log_model(
                 pipeline,
                 name="model",

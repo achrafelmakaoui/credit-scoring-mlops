@@ -1,4 +1,5 @@
 # credit-scoring-mlops
+[![CI](https://github.com/achrafelmakaoui/credit-scoring-mlops/actions/workflows/ci.yml/badge.svg)](https://github.com/achrafelmakaoui/credit-scoring-mlops/actions/workflows/ci.yml)
 
 API de prédiction de scoring crédit, mise en service avec MLflow et Docker.
 Projet **P2** du module DevOps et MLOps (Master SDIA, ENSET Mohammedia).
@@ -116,6 +117,26 @@ tests/           tests unitaires, API et validation du modèle
 docker/          Dockerfiles multi-étapes
 monitoring/      configuration Prometheus et tableaux de bord Grafana
 docs/            guide de déploiement, schémas
+```
+
+
+
+## Intégration continue
+
+Le workflow `.github/workflows/ci.yml` s'exécute à chaque pull request et à chaque push sur `main` :
+
+| Job | Vérifications |
+|---|---|
+| Lint | `ruff check`, formatage `ruff format --check` |
+| Tests and model validation | tests unitaires et API, validation du modèle sur les vraies données (AUC ≥ seuil, probabilités valides, déterminisme, cas limites), couverture |
+| Docker build and smoke test | construction des images, démarrage de la pile, test de bout en bout (`scripts/smoke_test.py`) |
+
+Les données viennent du remote DVC si les secrets `DAGSHUB_USER` et `DAGSHUB_TOKEN` sont configurés, sinon de la source publique UCI.
+
+Test de bout en bout en local, pile démarrée :
+
+```powershell
+python scripts/smoke_test.py --prometheus http://localhost:9090
 ```
 
 ## Contribution
